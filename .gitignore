@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+*.db
+Dataset/
+static/uploads/
+knee_mobilenet_model.pth
+ml_model.pkl
+models_info.json
+.DS_Store
+venv/
+.venv/

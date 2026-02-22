@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}Predict{% endblock %}
+
+{% block extra_css %}
+<style>
+    .upload-area {
+        border: 2px dashed rgba(20, 184, 166, 0.4);
+        border-radius: 12px; padding: 2rem; text-align: center;
+        cursor: pointer; transition: all 0.3s;
+        background: rgba(20, 184, 166, 0.05);
+    }
+    .upload-area:hover, .upload-area.dragover {
+        border-color: #14b8a6; background: rgba(20, 184, 166, 0.1);
+    }
+    .upload-area i { font-size: 3rem; color: #14b8a6; }
+    .preview-img {
+        max-width: 100%; max-height: 250px; border-radius: 10px;
+        border: 2px solid rgba(255,255,255,0.1);
+    }
+    .conf-bar-bg {
+        height: 24px; background: rgba(255,255,255,0.08); border-radius: 6px;
+        overflow: hidden; position: relative;
+    }
+    .conf-bar-fill {
+        height: 100%; border-radius: 6px; transition: width 1s ease;
+        display: flex; align-items: center; padding-left: 8px;
+        font-size: 0.75rem; font-weight: 600; color: white;
+    }
+    .conf-label {
+        font-size: 0.85rem; margin-bottom: 2px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<h2 class="mb-4"><i class="bi bi-upload"></i> Upload Knee X-Ray</h2>
+<p class="text-muted mb-4">Upload a knee X-ray image for AI-powered osteoarthritis severity grading. The MobileNetV2 model classifies into 5 KL grades.</p>
+
+<div class="row g-4">
+    <div class="col-md-5">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-cloud-upload"></i> Select Image</div>
+            <div class="card-body">
+                <form method="POST" enctype="multipart/form-data" id="uploadForm">
+                    <div class="upload-area mb-3" id="dropZone" onclick="document.getElementById('fileInput').click()">
+                        <i class="bi bi-cloud-arrow-up d-block mb-2"></i>
+                        <p class="mb-1">Drag & drop or click to upload</p>
+                        <small class="text-muted">Supported: PNG, JPG, BMP, TIFF</small>
+                        <div id="filePreview" class="mt-3" style="display:none;">
+                            <img id="previewImg" class="preview-img" alt="Preview">
+                            <p id="fileName" class="mt-2 mb-0 text-muted"></p>
+                        </div>
+                    </div>
+                    <input type="file" id="fileInput" name="xray_image" accept=".png,.jpg,.jpeg,.bmp,.tif,.tiff" style="display:none" required>
+                    <button type="submit" class="btn btn-scan w-100" id="submitBtn" disabled>
+                        <i class="bi bi-cpu"></i> Classify with MobileNetV2
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <div class="card mt-3">
+            <div class="card-header"><i class="bi bi-list-ol"></i> KL Grading Scale</div>
+            <div class="card-body">
+                <div class="mb-2"><span class="badge badge-normal">Grade 0</span> Normal — No signs</div>
+                <div class="mb-2"><span class="badge badge-doubtful">Grade 1</span> Doubtful — Possible narrowing</div>
+                <div class="mb-2"><span class="badge badge-mild">Grade 2</span> Mild — Definite osteophytes</div>
+                <div class="mb-2"><span class="badge badge-moderate">Grade 3</span> Moderate — Significant narrowing</div>
+                <div><span class="badge badge-severe">Grade 4</span> Severe — Large osteophytes, deformity</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-7">
+        {% if result %}
+        <div class="card" style="border-left: 4px solid {{ result.grade_color }};">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-clipboard2-pulse"></i> Classification Result</span>
+                <span class="badge" style="background: {{ result.grade_color }};">
+                    {{ result.prediction }} (Grade {{ class_names.index(result.prediction) }})
+                </span>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-5 text-center mb-3">
+                        <img src="/{{ result.image_path }}" alt="X-Ray" class="preview-img mb-2">
+                        <p class="text-muted small">Uploaded X-Ray</p>
+                    </div>
+                    <div class="col-md-7">
+                        <h5 style="color: {{ result.grade_color }};">
+                            {{ result.prediction }} (Grade {{ class_names.index(result.prediction) }})
+                        </h5>
+                        <p class="text-muted">Top confidence: {{ result.confidence }}%</p>
+
+                        <h6 class="text-teal mb-2">All Class Probabilities</h6>
+                        {% for cls in class_names %}
+                        <div class="mb-2">
+                            <div class="conf-label d-flex justify-content-between">
+                                <span>{{ cls }} (G{{ loop.index0 }})</span>
+                                <span>{{ result.all_confidences[cls] }}%</span>
+                            </div>
+                            <div class="conf-bar-bg">
+                                <div class="conf-bar-fill" style="width: {{ result.all_confidences[cls] }}%; background: {{ grade_colors[cls] }};">
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+
+                        <div class="mt-3">
+                            <small class="text-muted">Scan: {{ result.scan_date }} | Model: MobileNetV2</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% else %}
+        <div class="card">
+            <div class="card-header"><i class="bi bi-clipboard2-pulse"></i> Classification Result</div>
+            <div class="card-body text-center py-5">
+                <i class="bi bi-image text-muted" style="font-size: 4rem;"></i>
+                <p class="text-muted mt-3">Upload a knee X-ray to see the classification result here.</p>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const submitBtn = document.getElementById('submitBtn');
+    const filePreview = document.getElementById('filePreview');
+    const previewImg = document.getElementById('previewImg');
+    const fileName = document.getElementById('fileName');
+
+    fileInput.addEventListener('change', function() {
+        if (this.files.length > 0) {
+            const file = this.files[0];
+            fileName.textContent = file.name;
+            const reader = new FileReader();
+            reader.onload = e => { previewImg.src = e.target.result; filePreview.style.display = 'block'; };
+            reader.readAsDataURL(file);
+            submitBtn.disabled = false;
+        }
+    });
+
+    ['dragenter','dragover'].forEach(e => dropZone.addEventListener(e, ev => { ev.preventDefault(); dropZone.classList.add('dragover'); }));
+    ['dragleave','drop'].forEach(e => dropZone.addEventListener(e, ev => { ev.preventDefault(); dropZone.classList.remove('dragover'); }));
+    dropZone.addEventListener('drop', e => { fileInput.files = e.dataTransfer.files; fileInput.dispatchEvent(new Event('change')); });
+</script>
+{% endblock %}
