@@ -6,3 +6,5 @@ numpy
 Pillow
 scikit-learn
 joblib
+opencv-python
+kagglehub

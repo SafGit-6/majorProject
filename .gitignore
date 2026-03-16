@@ -5,6 +5,7 @@ __pycache__/
 *.db
 Dataset/
 static/uploads/
+static/gradcam/
 knee_mobilenet_model.pth
 ml_model.pkl
 models_info.json

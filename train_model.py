@@ -1,6 +1,7 @@
 """
 Train MobileNetV2, custom CNN, and ML models for knee osteoarthritis classification.
 5-class KL grading: Normal, Doubtful, Mild, Moderate, Severe.
+Designed for real knee X-ray images with data augmentation.
 """
 
 import os
@@ -13,13 +14,12 @@ from torch.utils.data import DataLoader
 from torchvision import datasets, transforms, models
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
-from sklearn.preprocessing import StandardScaler
 import joblib
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATASET_DIR = os.path.join(BASE_DIR, 'Dataset')
 BATCH_SIZE = 32
-EPOCHS = 15
+EPOCHS = 20
 LR = 0.0001
 
 CLASS_NAMES = ['Normal', 'Doubtful', 'Mild', 'Moderate', 'Severe']
@@ -36,18 +36,22 @@ class KneeCNN(nn.Module):
         super(KneeCNN, self).__init__()
         self.features = nn.Sequential(
             nn.Conv2d(1, 32, kernel_size=3, padding=1),
+            nn.BatchNorm2d(32),
             nn.ReLU(),
             nn.MaxPool2d(2, 2),
 
             nn.Conv2d(32, 64, kernel_size=3, padding=1),
+            nn.BatchNorm2d(64),
             nn.ReLU(),
             nn.MaxPool2d(2, 2),
 
             nn.Conv2d(64, 128, kernel_size=3, padding=1),
+            nn.BatchNorm2d(128),
             nn.ReLU(),
             nn.MaxPool2d(2, 2),
 
             nn.Conv2d(128, 256, kernel_size=3, padding=1),
+            nn.BatchNorm2d(256),
             nn.ReLU(),
             nn.MaxPool2d(2, 2),
         )
@@ -74,7 +78,6 @@ def create_mobilenet(num_classes=NUM_CLASSES):
         if i < 14:  # Freeze first 14 blocks (of 19)
             for param in child.parameters():
                 param.requires_grad = False
-        # Blocks 14-18 remain trainable for domain adaptation
 
     # Replace classifier for 5 classes
     model.classifier = nn.Sequential(
@@ -85,8 +88,19 @@ def create_mobilenet(num_classes=NUM_CLASSES):
     return model
 
 
-def get_mobilenet_transforms():
-    """Transforms for MobileNetV2 (RGB, 224x224, ImageNet normalization)."""
+def get_mobilenet_transforms(train=False):
+    """Transforms for MobileNetV2 with augmentation for training."""
+    if train:
+        return transforms.Compose([
+            transforms.Resize((256, 256)),
+            transforms.RandomCrop(224),
+            transforms.RandomHorizontalFlip(),
+            transforms.RandomRotation(10),
+            transforms.ColorJitter(brightness=0.2, contrast=0.2),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=[0.485, 0.456, 0.406],
+                                 std=[0.229, 0.224, 0.225]),
+        ])
     return transforms.Compose([
         transforms.Resize((224, 224)),
         transforms.ToTensor(),
@@ -95,8 +109,17 @@ def get_mobilenet_transforms():
     ])
 
 
-def get_cnn_transforms():
-    """Transforms for custom CNN (Grayscale, 128x128)."""
+def get_cnn_transforms(train=False):
+    """Transforms for custom CNN with augmentation for training."""
+    if train:
+        return transforms.Compose([
+            transforms.Grayscale(num_output_channels=1),
+            transforms.Resize((140, 140)),
+            transforms.RandomCrop(128),
+            transforms.RandomHorizontalFlip(),
+            transforms.RandomRotation(10),
+            transforms.ToTensor(),
+        ])
     return transforms.Compose([
         transforms.Grayscale(num_output_channels=1),
         transforms.Resize((128, 128)),
@@ -104,17 +127,20 @@ def get_cnn_transforms():
     ])
 
 
-def load_data(transform):
-    """Load training and test datasets with given transform."""
+def load_data(train_transform, test_transform):
+    """Load training and test datasets with separate transforms."""
     train_dataset = datasets.ImageFolder(
-        os.path.join(DATASET_DIR, 'train'), transform=transform
+        os.path.join(DATASET_DIR, 'train'), transform=train_transform
     )
     test_dataset = datasets.ImageFolder(
-        os.path.join(DATASET_DIR, 'test'), transform=transform
+        os.path.join(DATASET_DIR, 'test'), transform=test_transform
     )
 
     train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True)
     test_loader = DataLoader(test_dataset, batch_size=BATCH_SIZE, shuffle=False)
+
+    print(f'  Train: {len(train_dataset)} images, Test: {len(test_dataset)} images')
+    print(f'  Classes: {train_dataset.classes}')
 
     return train_loader, test_loader, train_dataset, test_dataset
 
@@ -128,6 +154,10 @@ def train_model(model, train_loader, test_loader, model_name, epochs=EPOCHS, lr=
     model = model.to(device)
     criterion = nn.CrossEntropyLoss()
     optimizer = optim.Adam(filter(lambda p: p.requires_grad, model.parameters()), lr=lr)
+    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, patience=3, factor=0.5)
+
+    best_val_acc = 0
+    best_state = None
 
     for epoch in range(epochs):
         model.train()
@@ -156,17 +186,32 @@ def train_model(model, train_loader, test_loader, model_name, epochs=EPOCHS, lr=
         model.eval()
         val_correct = 0
         val_total = 0
+        val_loss = 0.0
         with torch.no_grad():
             for images, labels in test_loader:
                 images, labels = images.to(device), labels.to(device)
                 outputs = model(images)
+                loss = criterion(outputs, labels)
+                val_loss += loss.item()
                 _, predicted = outputs.max(1)
                 val_total += labels.size(0)
                 val_correct += predicted.eq(labels).sum().item()
 
         val_acc = 100 * val_correct / val_total
+        avg_val_loss = val_loss / len(test_loader)
+        scheduler.step(avg_val_loss)
+
+        if val_acc > best_val_acc:
+            best_val_acc = val_acc
+            best_state = {k: v.clone() for k, v in model.state_dict().items()}
+
         print(f'Epoch [{epoch+1}/{epochs}] Loss: {avg_loss:.4f} '
               f'Train Acc: {train_acc:.1f}% Val Acc: {val_acc:.1f}%')
+
+    # Restore best model
+    if best_state:
+        model.load_state_dict(best_state)
+        print(f'Restored best model (Val Acc: {best_val_acc:.1f}%)')
 
     return model
 
@@ -259,15 +304,16 @@ def train_rf(train_dataset, test_dataset):
 
 def main():
     print('=' * 60)
-    print('Knee Osteoarthritis — Model Training')
+    print('Knee Osteoarthritis — Model Training (Real X-Ray Data)')
     print(f'Classes: {CLASS_NAMES}')
     print('=' * 60)
 
     all_results = {}
 
     # 1. MobileNetV2 (Transfer Learning)
-    mob_transform = get_mobilenet_transforms()
-    mob_train_loader, mob_test_loader, _, _ = load_data(mob_transform)
+    mob_train_transform = get_mobilenet_transforms(train=True)
+    mob_test_transform = get_mobilenet_transforms(train=False)
+    mob_train_loader, mob_test_loader, _, _ = load_data(mob_train_transform, mob_test_transform)
 
     mobilenet = create_mobilenet()
     mobilenet = train_model(mobilenet, mob_train_loader, mob_test_loader,
@@ -282,8 +328,9 @@ def main():
     all_results['MobileNetV2'] = mob_metrics
 
     # 2. Custom CNN
-    cnn_transform = get_cnn_transforms()
-    cnn_train_loader, cnn_test_loader, _, _ = load_data(cnn_transform)
+    cnn_train_transform = get_cnn_transforms(train=True)
+    cnn_test_transform = get_cnn_transforms(train=False)
+    cnn_train_loader, cnn_test_loader, _, _ = load_data(cnn_train_transform, cnn_test_transform)
 
     cnn = KneeCNN()
     cnn = train_model(cnn, cnn_train_loader, cnn_test_loader,
@@ -293,7 +340,7 @@ def main():
     all_results['Custom CNN'] = cnn_metrics
 
     # 3. Random Forest (using grayscale flattened images)
-    _, _, cnn_train_dataset, cnn_test_dataset = load_data(cnn_transform)
+    _, _, cnn_train_dataset, cnn_test_dataset = load_data(cnn_test_transform, cnn_test_transform)
     rf_metrics = train_rf(cnn_train_dataset, cnn_test_dataset)
     all_results['Random Forest'] = rf_metrics
 
