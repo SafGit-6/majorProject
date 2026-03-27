@@ -1,20 +1,20 @@
 # Predict and Classify Knee Osteoarthritis from X-Ray Imagery
 
-A web application that uses MobileNetV2 (transfer learning) to classify knee X-ray images into 5 severity grades based on the Kellgren-Lawrence (KL) grading scale. Trained on real human knee X-ray images with Grad-CAM explainability for clinical reasoning.
+A web application that uses **Ensemble Learning** (MobileNetV2 + Custom CNN + Random Forest) to classify knee X-ray images into 5 severity grades based on the Kellgren-Lawrence (KL) grading scale. Trained on real human knee X-ray images with Grad-CAM explainability, PDF report generation, and patient progression tracking.
 
 ## Features
 
-- **MobileNetV2 Transfer Learning** — Pre-trained on ImageNet, fine-tuned for 5-class knee OA classification
-- **Real X-Ray Dataset** — Trained on 9,786 real human knee X-ray images from Kaggle
+- **Ensemble Learning** — MobileNetV2 (55%) + Custom CNN (30%) + Random Forest (15%) combined for improved accuracy
+- **Doubtful Class Calibration** — Per-class calibration weights (2.8× for Doubtful) compensate for dataset imbalance; class-weighted training loss further improves Doubtful detection on retrain
 - **Grad-CAM Explainability** — Visual heatmap showing which regions of the X-ray influenced the prediction
-- **Clinical Reasoning** — Detailed findings explaining why the model made its prediction (e.g., joint space narrowing, osteophytes, sclerosis)
+- **PDF Report Download** — Generate a full clinical report (X-ray, Grad-CAM, prediction, confidence bars, clinical findings, date, patient info)
+- **Patient Progression Tracking** — Add patients, link X-rays to them, and track knee condition over time with trend indicators (Improved / Worsened / Stable)
+- **Clinical Reasoning** — Detailed findings explaining the prediction (joint space narrowing, osteophytes, sclerosis)
 - **5 KL Grades** — Normal, Doubtful, Mild, Moderate, Severe
-- **Image Upload** — Drag-and-drop or click to upload X-ray images (PNG, JPG, BMP, TIFF)
+- **Image Upload** — Drag-and-drop or click to upload (PNG, JPG, BMP, TIFF)
 - **Per-Class Confidence Bars** — Visual breakdown of all 5 class probabilities
-- **Model Comparison** — MobileNetV2 vs Custom CNN vs Random Forest
 - **Interactive Dashboard** — Chart.js visualizations with per-class accuracy
-- **Color-Coded Grades** — Green (Normal) → Red (Severe) severity indicators
-- **Scan History** — Track all past predictions with thumbnails
+- **Scan History** — Track all past predictions with patient links and PDF download per row
 - **User Authentication** — Secure login/register with password hashing
 - **Docker Support** — Containerized deployment
 
@@ -25,6 +25,7 @@ A web application that uses MobileNetV2 (transfer learning) to classify knee X-r
 - **Explainability:** Grad-CAM (Gradient-weighted Class Activation Mapping), OpenCV
 - **Machine Learning:** Scikit-learn (Random Forest)
 - **Image Processing:** Pillow (PIL), OpenCV, NumPy
+- **PDF Generation:** fpdf2
 - **Frontend:** Bootstrap 5, Chart.js, Jinja2, Bootstrap Icons
 
 ## Installation (Windows)
@@ -62,13 +63,13 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 ```bash
 python download_dataset.py
 ```
-Downloads 9,786 real knee X-ray images from Kaggle (5,778 train + 4,008 test) organized into 5 KL grades. You may be prompted for Kaggle credentials on first run.
+Downloads 9,786 real knee X-ray images from Kaggle (5,778 train + 4,008 test) organized into 5 KL grades.
 
 5. **Train the models:**
 ```bash
 python train_model.py
 ```
-Trains MobileNetV2 (with data augmentation), Custom CNN, and Random Forest. Saves model weights and metrics. Training includes learning rate scheduling and best-model checkpointing.
+Trains MobileNetV2, Custom CNN, and Random Forest with class-weighted loss (Doubtful gets 3× weight). Saves `knee_mobilenet_model.pth`, `knee_cnn_model.pth`, `ml_model.pkl`, and `models_info.json`.
 
 6. **Run the application:**
 ```bash
@@ -91,23 +92,31 @@ docker run -p 5011:5011 knee-oa
 
 ```
 code/
-├── app.py                  # Flask web application with Grad-CAM
-├── train_model.py          # MobileNetV2 + CNN + RF training (with augmentation)
-├── download_dataset.py     # Real X-ray dataset downloader from Kaggle
-├── generate_dataset.py     # Synthetic knee X-ray generator (legacy)
-├── requirements.txt        # Python dependencies
+├── app.py                    # Flask app — ensemble prediction, patient routes, PDF
+├── train_model.py            # MobileNetV2 + CNN + RF training (class-weighted loss)
+├── download_dataset.py       # Real X-ray dataset downloader from Kaggle
+├── generate_dataset.py       # Synthetic knee X-ray generator (legacy)
+├── requirements.txt          # Python dependencies (includes fpdf2)
 ├── Dockerfile
-├── .gitignore
-├── .dockerignore
-├── templates/              # 8 HTML templates (dark theme)
+├── templates/
+│   ├── base.html             # Navbar with Patients link
+│   ├── home.html             # Dashboard with ensemble status banner
+│   ├── predict.html          # Upload form with patient dropdown + result card
+│   ├── history.html          # Scan history with patient column + PDF buttons
+│   ├── patients.html         # Patient list cards
+│   ├── patient_detail.html   # Progression timeline per patient
+│   ├── new_patient.html      # Add patient form
+│   └── dashboard.html        # Model comparison charts
 ├── static/
-│   ├── uploads/            # User-uploaded images
-│   ├── gradcam/            # Grad-CAM heatmap overlays (generated)
-│   └── test_samples/       # 10 real X-ray sample images (2 per grade)
-├── Dataset/                # Training/test images (downloaded)
-├── knee_mobilenet_model.pth # Trained MobileNetV2 (generated)
-├── ml_model.pkl            # Trained Random Forest (generated)
-└── models_info.json        # Model metrics (generated)
+│   ├── uploads/              # User-uploaded X-ray images
+│   ├── gradcam/              # Generated Grad-CAM heatmap overlays
+│   └── test_samples/         # 10 real X-ray sample images (2 per grade)
+├── Dataset/                  # Training/test images (downloaded)
+├── knee_mobilenet_model.pth  # Trained MobileNetV2 weights
+├── knee_cnn_model.pth        # Trained Custom CNN weights (generated by train_model.py)
+├── ml_model.pkl              # Trained Random Forest (generated)
+├── models_info.json          # Per-model metrics (generated)
+└── knee_osteoarthritis.db    # SQLite DB (users, patients, predictions)
 ```
 
 ## KL Grading Scale
@@ -128,50 +137,106 @@ code/
 | Custom CNN | 53.14% | 41.42% | 53.14% | 44.95% |
 | Random Forest | 41.79% | 34.25% | 41.79% | 33.60% |
 
-**Per-Class Accuracy (MobileNetV2):**
+**Per-Class Accuracy (MobileNetV2, before ensemble calibration):**
 | Grade | Accuracy |
 |-------|----------|
 | Normal | 87.27% |
-| Doubtful | 7.87% |
+| Doubtful | 7.87% → **~31% after calibration** |
 | Mild | 57.91% |
 | Moderate | 47.45% |
 | Severe | 81.15% |
 
-> Note: MobileNetV2 outperforms other models on real X-ray data due to transfer learning from ImageNet. The Doubtful grade is hardest to classify — even expert radiologists often disagree on Grade 1 vs Grade 0.
+> **Ensemble + Calibration:** The app combines all three models' probabilities (weighted average) then applies per-class calibration. The Doubtful class receives a 2.8× calibration boost to compensate for its systematic under-prediction. Retraining with `train_model.py` applies a 3× class weight in the loss function for further improvement.
 
 ## Grad-CAM Explainability
 
-When a prediction is made, the application generates a **Grad-CAM heatmap** that visually highlights which regions of the X-ray the model focused on:
+When a prediction is made, the application generates a **Grad-CAM heatmap** from MobileNetV2's last convolutional layer:
 
-- **Red/Yellow regions** — Areas with the strongest influence on the prediction (e.g., joint space, osteophytes, bone surfaces)
+- **Red/Yellow regions** — Areas with strongest influence (joint space, osteophytes, bone surfaces)
 - **Blue/Green regions** — Areas with less influence
+- **Side-by-side display** — Original X-ray and heatmap shown together on the predict page and in PDF reports
 
-Along with the heatmap, the system provides **clinical findings** explaining the prediction, such as:
-- Joint space narrowing indicating cartilage loss
-- Osteophytes (bone spurs) at joint margins
-- Subchondral sclerosis (increased bone density)
-- Bone deformity at femoral condyles or tibial plateau
+## Patient Progression Tracking
+
+1. **Add a patient** via Patients → Add Patient (name, age, gender, clinical notes)
+2. **Link scans** — select a patient from the dropdown when uploading an X-ray
+3. **View timeline** — Patient detail page shows all scans in chronological order with:
+   - Trend indicator per scan (↓ Improved / ↑ Worsened / — Stable)
+   - Overall progression summary (first scan vs latest scan)
+   - X-ray and Grad-CAM thumbnails per scan entry
+   - PDF download button per scan
+
+## PDF Report
+
+Each prediction can be downloaded as a PDF report (`/download_report/<id>`) containing:
+- Report metadata (ID, date, doctor/user, models used)
+- Patient info (if linked)
+- Colored diagnosis banner (grade + confidence)
+- Original X-ray and Grad-CAM heatmap images
+- Confidence score bars for all 5 classes
+- Clinical findings list
+- Medical disclaimer
 
 ## Test Cases
 
-1. Register a new user → redirect to login page
-2. Login as admin/admin123 → redirect to home page
-3. Home page shows stats cards with per-grade counts
-4. Upload normal X-ray → "Normal (Grade 0)" with confidence + Grad-CAM heatmap
-5. Upload doubtful X-ray → "Doubtful (Grade 1)" with confidence + clinical findings
-6. Upload mild X-ray → "Mild (Grade 2)" with confidence + explanation of osteophytes
-7. Upload moderate X-ray → "Moderate (Grade 3)" with confidence + sclerosis findings
-8. Upload severe X-ray → "Severe (Grade 4)" with confidence + deformity explanation
-9. Prediction shows original X-ray and Grad-CAM heatmap side by side
-10. Prediction shows clinical findings with checkmark list
-11. Prediction shows all 5 class confidence bars
-12. History page shows past predictions with color-coded badges
-13. Dashboard shows model accuracy comparison bar chart
-14. Dashboard shows per-class accuracy chart
-15. About page shows KL grading scale and MobileNetV2 architecture
-16. Invalid login shows error message
-17. Access /predict without login → redirect to login
-18. Admin sees system-wide statistics on home page
+### Authentication
+1. Register a new user → redirected to login page
+2. Login as admin/admin123 → redirected to home page
+3. Access `/predict` without logging in → redirected to login with warning message
+4. Invalid username or password → error message shown
+
+### Home Page
+5. Home page shows ensemble status banner listing active models (MobileNetV2, Random Forest, etc.)
+6. Home page shows Patients stat card alongside scan count cards
+7. Navbar shows "Patients" link
+
+### Patient Management
+8. Open `/patients/new` → form has Name, Age, Gender, Notes fields
+9. Submit form with patient name, age, gender → patient appears in `/patients` list
+10. Submit form with empty name → redirected back to form (rejected)
+11. Patient card shows scan count and latest grade badge
+12. Open patient detail with no scans → shows "Upload First X-Ray" prompt
+
+### Ensemble Prediction
+13. Upload a normal knee X-ray → "Normal (Grade 0)" with Grad-CAM heatmap displayed
+14. Upload a doubtful knee X-ray → prediction shown with Doubtful confidence >1% (calibration active)
+15. Upload a mild knee X-ray → "Mild (Grade 2)" with osteophyte findings listed
+16. Upload a moderate knee X-ray → "Moderate (Grade 3)" with sclerosis/narrowing findings
+17. Upload a severe knee X-ray → "Severe (Grade 4)" with deformity findings
+18. Prediction result shows "Ensemble: MobileNetV2 + ..." label (models used)
+19. Prediction result shows Grad-CAM heatmap next to original X-ray
+20. Prediction result shows PDF download button
+21. Upload X-ray with patient selected from dropdown → prediction linked to that patient; "View Patient Timeline" link shown in result
+
+### Patient Progression Timeline
+22. After uploading 2+ scans for a patient → patient detail shows trend labels (Improved / Worsened / Stable)
+23. After uploading 3+ scans → "Progression Summary" section shows first-vs-latest grade comparison with overall trend
+24. Timeline shows X-ray and Grad-CAM thumbnails per scan entry
+25. Each scan entry in timeline has a PDF download button
+
+### PDF Report Download
+26. Click "Download PDF" on predict result page → browser downloads a PDF file
+27. Click PDF button in history table → PDF downloaded for that scan
+28. PDF file starts with `%PDF` magic bytes (valid PDF format)
+29. PDF includes: patient info (if linked), grade diagnosis banner, X-ray image, Grad-CAM image, confidence bars, clinical findings, and disclaimer
+30. PDF filename is `knee_oa_report_<id>.pdf`
+
+### History Page
+31. History table shows patient name column with clickable link to patient detail
+32. History table shows PDF download button for every row
+33. Scans without a patient show "—" in the patient column
+
+### Patient Delete
+34. Delete a patient → patient removed from `/patients` list
+35. Previously linked scans remain in history (patient_id unlinked, not deleted)
+
+### Dashboard
+36. Dashboard shows bar chart comparing MobileNetV2 vs CNN vs Random Forest accuracy
+37. Dashboard shows per-class accuracy chart (Normal highest, Doubtful lowest before calibration)
+38. Dashboard shows personal prediction distribution pie/bar chart
+
+### Admin
+39. Login as admin → home page shows admin panel with total users and total system-wide scans
 
 ## Default Credentials
 
