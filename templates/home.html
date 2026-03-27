@@ -4,12 +4,31 @@
 {% block content %}
 <h2 class="mb-4"><i class="bi bi-house"></i> Welcome, {{ session.get('name', 'User') }}</h2>
 
+<!-- Ensemble Model Status Banner -->
+{% if active_models %}
+<div class="mb-4 p-3" style="background:rgba(20,184,166,0.08); border:1px solid rgba(20,184,166,0.2); border-radius:10px;">
+    <small class="text-teal fw-semibold"><i class="bi bi-layers"></i> Active Ensemble Models:</small>
+    {% for m in active_models %}
+    <span class="badge ms-2" style="background:rgba(20,184,166,0.2); color:#14b8a6; border:1px solid rgba(20,184,166,0.3);">{{ m }}</span>
+    {% endfor %}
+    {% if active_models|length < 3 %}
+    <small class="text-muted ms-2">— run <code>train_model.py</code> to activate all 3</small>
+    {% endif %}
+</div>
+{% endif %}
+
 <!-- Stats Cards -->
 <div class="row g-3 mb-4">
     <div class="col-md-2">
         <div class="stat-card">
             <h3>{{ total_scans }}</h3>
             <p><i class="bi bi-image"></i> Total Scans</p>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="stat-card">
+            <h3 style="color:#14b8a6;">{{ total_patients }}</h3>
+            <p><i class="bi bi-people"></i> Patients</p>
         </div>
     </div>
     {% for grade, count in grade_counts.items() %}

@@ -8,3 +8,4 @@ scikit-learn
 joblib
 opencv-python
 kagglehub
+fpdf2

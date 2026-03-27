@@ -26,9 +26,7 @@
         display: flex; align-items: center; padding-left: 8px;
         font-size: 0.75rem; font-weight: 600; color: white;
     }
-    .conf-label {
-        font-size: 0.85rem; margin-bottom: 2px;
-    }
+    .conf-label { font-size: 0.85rem; margin-bottom: 2px; }
     .xray-comparison {
         display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;
     }
@@ -36,16 +34,12 @@
         text-align: center; flex: 1; min-width: 140px; max-width: 200px;
     }
     .xray-comparison .xray-item img {
-        width: 100%; border-radius: 8px;
-        border: 2px solid rgba(255,255,255,0.1);
+        width: 100%; border-radius: 8px; border: 2px solid rgba(255,255,255,0.1);
     }
-    .xray-comparison .xray-item p {
-        font-size: 0.8rem; margin-top: 6px; color: #94a3b8;
-    }
+    .xray-comparison .xray-item p { font-size: 0.8rem; margin-top: 6px; color: #94a3b8; }
     .explanation-card {
         background: rgba(255,255,255,0.03);
-        border-radius: 10px; padding: 1.2rem;
-        border-left: 3px solid;
+        border-radius: 10px; padding: 1.2rem; border-left: 3px solid;
     }
     .explanation-card .finding-item {
         padding: 6px 0; font-size: 0.9rem;
@@ -53,19 +47,24 @@
         display: flex; align-items: flex-start; gap: 8px;
     }
     .explanation-card .finding-item:last-child { border-bottom: none; }
-    .explanation-card .finding-icon {
-        color: #14b8a6; margin-top: 2px; flex-shrink: 0;
-    }
+    .explanation-card .finding-icon { color: #14b8a6; margin-top: 2px; flex-shrink: 0; }
     .gradcam-label {
         font-size: 0.7rem; padding: 2px 8px; border-radius: 4px;
         display: inline-block; margin-bottom: 6px;
+    }
+    .ensemble-badge {
+        background: rgba(20, 184, 166, 0.15);
+        border: 1px solid rgba(20, 184, 166, 0.3);
+        border-radius: 6px; padding: 4px 10px;
+        font-size: 0.78rem; color: #14b8a6;
+        display: inline-flex; align-items: center; gap: 6px;
     }
 </style>
 {% endblock %}
 
 {% block content %}
 <h2 class="mb-4"><i class="bi bi-upload"></i> Upload Knee X-Ray</h2>
-<p class="text-muted mb-4">Upload a knee X-ray image for AI-powered osteoarthritis severity grading. The MobileNetV2 model classifies into 5 KL grades with visual explanation.</p>
+<p class="text-muted mb-4">Upload a knee X-ray image for AI-powered osteoarthritis severity grading using Ensemble Learning (MobileNetV2 + Custom CNN + Random Forest).</p>
 
 <div class="row g-4">
     <div class="col-md-5">
@@ -83,8 +82,30 @@
                         </div>
                     </div>
                     <input type="file" id="fileInput" name="xray_image" accept=".png,.jpg,.jpeg,.bmp,.tif,.tiff" style="display:none" required>
+
+                    {% if patients %}
+                    <div class="mb-3">
+                        <label class="form-label text-muted" style="font-size:0.85rem;">
+                            <i class="bi bi-person-plus"></i> Assign to Patient (optional)
+                        </label>
+                        <select name="patient_id" class="form-select">
+                            <option value="">— No patient —</option>
+                            {% for p in patients %}
+                            <option value="{{ p['id'] }}">{{ p['name'] }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    {% else %}
+                    <div class="mb-3">
+                        <small class="text-muted">
+                            <i class="bi bi-info-circle"></i>
+                            <a href="{{ url_for('new_patient') }}">Add a patient</a> to track progression.
+                        </small>
+                    </div>
+                    {% endif %}
+
                     <button type="submit" class="btn btn-scan w-100" id="submitBtn" disabled>
-                        <i class="bi bi-cpu"></i> Classify with MobileNetV2
+                        <i class="bi bi-cpu"></i> Classify with Ensemble
                     </button>
                 </form>
             </div>
@@ -105,13 +126,27 @@
     <div class="col-md-7">
         {% if result %}
         <div class="card" style="border-left: 4px solid {{ result.grade_color }};">
-            <div class="card-header d-flex justify-content-between align-items-center">
+            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <span><i class="bi bi-clipboard2-pulse"></i> Classification Result</span>
-                <span class="badge" style="background: {{ result.grade_color }};">
-                    {{ result.prediction }} (Grade {{ class_names.index(result.prediction) }})
-                </span>
+                <div class="d-flex gap-2 align-items-center flex-wrap">
+                    <span class="badge" style="background: {{ result.grade_color }};">
+                        {{ result.prediction }} (Grade {{ class_names.index(result.prediction) }})
+                    </span>
+                    <a href="{{ url_for('download_report', pred_id=result.id) }}"
+                       class="btn btn-sm btn-outline-teal">
+                        <i class="bi bi-file-earmark-pdf"></i> Download PDF
+                    </a>
+                </div>
             </div>
             <div class="card-body">
+                <!-- Ensemble badge -->
+                <div class="mb-3">
+                    <span class="ensemble-badge">
+                        <i class="bi bi-layers"></i>
+                        Ensemble: {{ result.models_used }}
+                    </span>
+                </div>
+
                 <!-- X-Ray & Grad-CAM Side by Side -->
                 <div class="xray-comparison mb-4">
                     <div class="xray-item">
@@ -136,7 +171,6 @@
                             — {{ result.confidence }}% Confidence
                         </h5>
 
-                        <!-- Clinical Explanation -->
                         {% if result.explanation %}
                         <div class="explanation-card mt-3 mb-3" style="border-left-color: {{ result.grade_color }};">
                             <h6 class="mb-2" style="color: {{ result.grade_color }};">
@@ -154,7 +188,6 @@
                         </div>
                         {% endif %}
 
-                        <!-- All Class Probabilities -->
                         <h6 class="text-teal mb-2"><i class="bi bi-bar-chart"></i> All Class Probabilities</h6>
                         {% for cls in class_names %}
                         <div class="mb-2">
@@ -163,14 +196,18 @@
                                 <span>{{ result.all_confidences[cls] }}%</span>
                             </div>
                             <div class="conf-bar-bg">
-                                <div class="conf-bar-fill" style="width: {{ result.all_confidences[cls] }}%; background: {{ grade_colors[cls] }};">
-                                </div>
+                                <div class="conf-bar-fill" style="width: {{ result.all_confidences[cls] }}%; background: {{ grade_colors[cls] }};"></div>
                             </div>
                         </div>
                         {% endfor %}
 
-                        <div class="mt-3">
-                            <small class="text-muted">Scan: {{ result.scan_date }} | Model: MobileNetV2 | Explainability: Grad-CAM</small>
+                        <div class="mt-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <small class="text-muted">Scan: {{ result.scan_date }}</small>
+                            {% if result.patient_id %}
+                            <a href="{{ url_for('patient_detail', patient_id=result.patient_id) }}" class="btn btn-sm btn-outline-teal">
+                                <i class="bi bi-person-lines-fill"></i> View Patient Timeline
+                            </a>
+                            {% endif %}
                         </div>
                     </div>
                 </div>
@@ -181,8 +218,8 @@
             <div class="card-header"><i class="bi bi-clipboard2-pulse"></i> Classification Result</div>
             <div class="card-body text-center py-5">
                 <i class="bi bi-image text-muted" style="font-size: 4rem;"></i>
-                <p class="text-muted mt-3">Upload a knee X-ray to see the classification result with AI-powered explanation.</p>
-                <small class="text-muted">Includes Grad-CAM heatmap showing which regions the model focused on</small>
+                <p class="text-muted mt-3">Upload a knee X-ray to see the classification result.</p>
+                <small class="text-muted">Ensemble of MobileNetV2 + Custom CNN + Random Forest with Grad-CAM explainability</small>
             </div>
         </div>
         {% endif %}

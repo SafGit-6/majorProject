@@ -145,14 +145,21 @@ def load_data(train_transform, test_transform):
     return train_loader, test_loader, train_dataset, test_dataset
 
 
-def train_model(model, train_loader, test_loader, model_name, epochs=EPOCHS, lr=LR):
+def train_model(model, train_loader, test_loader, model_name, epochs=EPOCHS, lr=LR,
+                class_weights=None):
     """Train a PyTorch model and return metrics."""
     print(f'\n{"=" * 60}')
     print(f'Training {model_name}')
     print(f'{"=" * 60}')
 
     model = model.to(device)
-    criterion = nn.CrossEntropyLoss()
+    # Use class weights to address Doubtful under-representation
+    if class_weights is not None:
+        weights_tensor = torch.tensor(class_weights, dtype=torch.float).to(device)
+        criterion = nn.CrossEntropyLoss(weight=weights_tensor)
+        print(f'  Using weighted loss: {dict(zip(CLASS_NAMES, class_weights))}')
+    else:
+        criterion = nn.CrossEntropyLoss()
     optimizer = optim.Adam(filter(lambda p: p.requires_grad, model.parameters()), lr=lr)
     scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, patience=3, factor=0.5)
 
@@ -310,6 +317,10 @@ def main():
 
     all_results = {}
 
+    # Class weights to improve Doubtful accuracy (inverse-frequency style)
+    # Doubtful gets 3x weight since it has the lowest per-class accuracy (~7%)
+    doubtful_boost_weights = [1.0, 3.0, 1.5, 1.5, 1.0]  # Normal/Doubtful/Mild/Moderate/Severe
+
     # 1. MobileNetV2 (Transfer Learning)
     mob_train_transform = get_mobilenet_transforms(train=True)
     mob_test_transform = get_mobilenet_transforms(train=False)
@@ -317,7 +328,8 @@ def main():
 
     mobilenet = create_mobilenet()
     mobilenet = train_model(mobilenet, mob_train_loader, mob_test_loader,
-                            'MobileNetV2 (Transfer Learning)', epochs=EPOCHS, lr=LR)
+                            'MobileNetV2 (Transfer Learning)', epochs=EPOCHS, lr=LR,
+                            class_weights=doubtful_boost_weights)
     mob_metrics = evaluate_model(mobilenet, mob_test_loader)
 
     # Save MobileNetV2
@@ -334,8 +346,14 @@ def main():
 
     cnn = KneeCNN()
     cnn = train_model(cnn, cnn_train_loader, cnn_test_loader,
-                      'Custom CNN', epochs=EPOCHS, lr=0.001)
+                      'Custom CNN', epochs=EPOCHS, lr=0.001,
+                      class_weights=doubtful_boost_weights)
     cnn_metrics = evaluate_model(cnn, cnn_test_loader)
+
+    # Save Custom CNN
+    cnn_path = os.path.join(BASE_DIR, 'knee_cnn_model.pth')
+    torch.save(cnn.state_dict(), cnn_path)
+    print(f'Custom CNN saved to {cnn_path}')
     print(f'Results: {cnn_metrics}')
     all_results['Custom CNN'] = cnn_metrics
 
